@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 - 2026-11-22
+
+Re-release. `0.1.0`'s metadata reached the registry but its tarball did not, so
+installing it from a clean cache failed. No behaviour change.
+
 ## 0.1.0 - 2026-11-22
 
 First release.

@@ -1,6 +1,6 @@
 {
   "name": "pi-custom-model-provider",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Discover models from the OpenAI-compatible providers in your models.json and keep them refreshed.",
   "keywords": ["pi-package", "pi", "pi-coding-agent", "openai-compatible", "model-discovery", "provider"],
   "license": "MIT",
