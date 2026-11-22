@@ -1,0 +1,11 @@
+{
+  "name": "pi-custom-model-provider",
+  "version": "0.1.0",
+  "description": "Discover models from the OpenAI-compatible providers in your models.json and keep them refreshed.",
+  "keywords": ["pi-package", "pi", "pi-coding-agent", "openai-compatible", "model-discovery", "provider"],
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "files": ["extensions", "README.md", "LICENSE", "CHANGELOG.md"],
+  "repository": { "type": "git", "url": "git+https://github.com/zaypen/pi-custom-model-provider.git" }
+}
