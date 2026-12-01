@@ -1,0 +1,21 @@
+{
+  "models": [
+    "bare/string/id",
+    { "id": "only/max-input", "max_input_tokens": 65536 },
+    { "id": "zero/context", "context_length": 0, "max_output_tokens": -5, "pricing": { "prompt": "0.0000005" } },
+    { "id": "no/metadata" },
+    { "max_input_tokens": 1000 },
+    {
+      "id": "string/numbers",
+      "context_length": "8192",
+      "max_output_tokens": "1024",
+      "pricing": {
+        "prompt": "0.0000003000",
+        "completion": "0.0000012000",
+        "input_cache_read": "0.0000000060",
+        "input_cache_write": "0.0000000000"
+      }
+    },
+    { "id": "hand/only-template", "context_length": 4096 }
+  ]
+}

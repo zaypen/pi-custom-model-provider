@@ -1,0 +1,145 @@
+{
+  "data": [
+    {
+      "id": "deepseek/deepseek-flash",
+      "normalized_name": "Deepseek Flash",
+      "context_length": 1048576,
+      "max_input_tokens": 1048576,
+      "max_output_tokens": 393216,
+      "pricing": {
+        "prompt": "0.0000003000",
+        "completion": "0.0000012000",
+        "input_cache_read": "0.0000000060",
+        "input_cache_write": "0.0000000000"
+      },
+      "owned_by": "deepseek"
+    },
+    {
+      "id": "deepseek/deepseek-v4-pro",
+      "normalized_name": "Deepseek V4 Pro",
+      "context_length": 1048576,
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 393216,
+      "pricing": {
+        "prompt": "0.0000013200",
+        "completion": "0.0000039600",
+        "input_cache_read": "0.0000000440",
+        "input_cache_write": "0.0000000000"
+      },
+      "owned_by": "deepseek"
+    },
+    {
+      "id": "llama-cpp/inkling-2-mini",
+      "created": 1796160205,
+      "context_length": 131072,
+      "max_input_tokens": 131072,
+      "pricing": {},
+      "owned_by": "llamacpp"
+    },
+    {
+      "id": "llama-cpp/qwen3.8-27b",
+      "created": 1796160205,
+      "context_length": 122880,
+      "max_input_tokens": 122880,
+      "pricing": {},
+      "owned_by": "llamacpp"
+    },
+    {
+      "id": "llama-cpp/qwen3.8-27b-abliterated",
+      "created": 1796160205,
+      "context_length": 131072,
+      "max_input_tokens": 131072,
+      "pricing": {},
+      "owned_by": "llamacpp"
+    },
+    {
+      "id": "llama-cpp/qwen3.8-27b-bonsai",
+      "created": 1796160205,
+      "context_length": 262144,
+      "max_input_tokens": 262144,
+      "pricing": {},
+      "owned_by": "llamacpp"
+    },
+    {
+      "id": "llama-cpp/qwen3.8-27b-gsq",
+      "created": 1796160205,
+      "context_length": 196608,
+      "max_input_tokens": 196608,
+      "pricing": {},
+      "owned_by": "llamacpp"
+    },
+    {
+      "id": "miaoss/claude-haiku-5.5",
+      "created": 1793035931,
+      "owned_by": "miaoss"
+    },
+    {
+      "id": "miaoss/claude-sonnet-5.5",
+      "created": 1793226588,
+      "owned_by": "miaoss"
+    },
+    {
+      "id": "miaoss/deepseek-v4.1-flash-1017",
+      "created": 1793274292,
+      "owned_by": "miaoss"
+    },
+    {
+      "id": "miaoss/gpt-6-luna",
+      "created": 1793035985,
+      "owned_by": "miaoss"
+    },
+    {
+      "id": "spark/qwen3.8-flash-next",
+      "created": 1796160207,
+      "context_length": 262144,
+      "max_input_tokens": 262144,
+      "pricing": {},
+      "owned_by": "infernix"
+    },
+    {
+      "id": "volces/deepseek-v4-pro",
+      "created": 1760000000,
+      "context_length": 1048576,
+      "max_input_tokens": 1048576,
+      "max_output_tokens": 393216,
+      "pricing": {},
+      "owned_by": "volces"
+    },
+    {
+      "id": "volces/deepseek-v4.1-flash",
+      "created": 1760000000,
+      "context_length": 1048576,
+      "max_input_tokens": 1048576,
+      "max_output_tokens": 393216,
+      "pricing": {},
+      "owned_by": "volces"
+    },
+    {
+      "id": "volces/deepseek-v4.1-flash-economy",
+      "created": 1760000000,
+      "context_length": 1024000,
+      "max_input_tokens": 1024000,
+      "max_output_tokens": 393216,
+      "pricing": {},
+      "owned_by": "volces"
+    },
+    {
+      "id": "volces/glm-5.3",
+      "created": 1760000000,
+      "context_length": 1048576,
+      "max_input_tokens": 1048576,
+      "max_output_tokens": 128000,
+      "pricing": {},
+      "owned_by": "volces"
+    },
+    {
+      "id": "volces/glm-5.3-flash",
+      "created": 1760000000,
+      "context_length": 1048576,
+      "max_input_tokens": 1048576,
+      "max_output_tokens": 128000,
+      "pricing": {},
+      "owned_by": "volces"
+    }
+  ]
+}

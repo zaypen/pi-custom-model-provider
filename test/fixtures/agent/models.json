@@ -1,0 +1,46 @@
+{
+  "providers": {
+    "bifrost": {
+      "baseUrl": "https://bifrost.test/v1",
+      "api": "openai-completions",
+      "models": [
+        {
+          "id": "volces/glm-5.3",
+          "name": "GLM 5.3 hand set",
+          "reasoning": true,
+          "input": ["text", "image"],
+          "cost": { "input": 1, "output": 2, "cacheRead": 0.1, "cacheWrite": 0.2 },
+          "contextWindow": 200000,
+          "maxTokens": 64000
+        },
+        {
+          "id": "hand.only/model",
+          "contextWindow": 32768,
+          "maxTokens": 4096
+        }
+      ]
+    },
+    "keyless": {
+      "baseUrl": "https://keyless.test/v1",
+      "api": "openai-completions",
+      "models": [
+        { "id": "keyless.only/model" }
+      ]
+    },
+    "mixed": {
+      "baseUrl": "https://mixed.test/v1",
+      "api": "openai-completions",
+      "models": [
+        { "id": "only/max-input", "contextWindow": 12345 },
+        { "id": "string/numbers", "reasoning": true }
+      ]
+    },
+    "otherapi": {
+      "baseUrl": "https://otherapi.test/v1",
+      "api": "anthropic-messages",
+      "models": [
+        { "id": "otherapi.only/model" }
+      ]
+    }
+  }
+}

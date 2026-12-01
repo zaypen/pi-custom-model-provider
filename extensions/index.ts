@@ -6,6 +6,11 @@
  * truth. Fetched ids are merged with the models.json entries, so hand-set
  * context windows, costs, and reasoning flags survive a refresh.
  *
+ * For models that models.json does not describe, the endpoint's own catalog
+ * entry supplies the numbers Pi cannot guess: `context_length` (or
+ * `max_input_tokens`) becomes the context window, `max_output_tokens` the max
+ * tokens, and `pricing` the cost. Models.json still wins field by field.
+ *
  * Two discovery paths, because Pi only calls `refreshModels` during model
  * refresh, not during normal startup:
  *   - a startup fetch seeds `models`, so the catalog is visible to normal
@@ -44,6 +49,14 @@ interface AuthEntry {
   key?: string;
 }
 
+/** A catalog entry from `GET {baseUrl}/models`, reduced to what Pi can use. */
+interface DiscoveredModel {
+  id: string;
+  contextWindow?: number;
+  maxTokens?: number;
+  cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+}
+
 interface ProviderConfig {
   name?: string;
   baseUrl?: string;
@@ -80,6 +93,8 @@ interface ModelProviderConfig {
 interface TargetState {
   target: Target;
   models: ModelProviderConfig[];
+  /** Last successful endpoint catalog, kept so a failed refresh keeps its metadata. */
+  discoveredModels: DiscoveredModel[];
   fetched: number;
   /** true when `models` came from the endpoint rather than only from models.json. */
   discovered: boolean;
@@ -129,8 +144,49 @@ function collectTargets(): Target[] {
   return targets;
 }
 
+/** Positive number from a JSON number or a numeric string; anything else is absent. */
+function positiveNumber(value: unknown): number | undefined {
+  const parsed = typeof value === "string" ? Number(value) : value;
+  return typeof parsed === "number" && Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+/**
+ * Endpoints price per token (OpenAI's `/models` convention, `"0.0000003000"`),
+ * Pi prices per million tokens, so that entry is 0.3 USD/MTok.
+ */
+function usdPerMillion(value: unknown): number | undefined {
+  const perToken = positiveNumber(value);
+  return perToken === undefined ? undefined : Number((perToken * 1_000_000).toFixed(6));
+}
+
+function toCost(pricing: unknown): ModelProviderConfig["cost"] | undefined {
+  if (!pricing || typeof pricing !== "object") return undefined;
+  const fields = pricing as Record<string, unknown>;
+  const input = usdPerMillion(fields.prompt);
+  const output = usdPerMillion(fields.completion);
+  const cacheRead = usdPerMillion(fields.input_cache_read);
+  const cacheWrite = usdPerMillion(fields.input_cache_write);
+  if (input === undefined && output === undefined && cacheRead === undefined && cacheWrite === undefined) return undefined;
+  return { input: input ?? 0, output: output ?? 0, cacheRead: cacheRead ?? 0, cacheWrite: cacheWrite ?? 0 };
+}
+
+function toDiscoveredModel(entry: unknown): DiscoveredModel | undefined {
+  const record = (typeof entry === "string" ? { id: entry } : entry) as Record<string, unknown> | null | undefined;
+  const id = record?.id;
+  if (typeof id !== "string" || id.length === 0) return undefined;
+  const contextWindow = positiveNumber(record.context_length) ?? positiveNumber(record.max_input_tokens);
+  const maxTokens = positiveNumber(record.max_output_tokens);
+  const cost = toCost(record.pricing);
+  return {
+    id,
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
+    ...(cost ? { cost } : {}),
+  };
+}
+
 /** GET {baseUrl}/models, tolerating `data`, bare arrays, and catalogs under `models`. */
-async function fetchModelIds(url: string, key: string | undefined, headers: Record<string, string> | undefined, signal: AbortSignal): Promise<string[]> {
+async function fetchModels(url: string, key: string | undefined, headers: Record<string, string> | undefined, signal: AbortSignal): Promise<DiscoveredModel[]> {
   const auth = key ? { Authorization: `Bearer ${key}` } : {};
   const response = await fetch(url, { headers: { ...headers, ...auth }, signal });
   if (!response.ok) throw new Error(`HTTP ${response.status} ${(await response.text().catch(() => "")).slice(0, 120)}`);
@@ -141,11 +197,15 @@ async function fetchModelIds(url: string, key: string | undefined, headers: Reco
       (payload as { models?: unknown[] })?.models ??
       []);
   return entries
-    .map((entry) => (typeof entry === "string" ? entry : (entry as { id?: unknown })?.id))
-    .filter((id): id is string => typeof id === "string" && id.length > 0);
+    .map(toDiscoveredModel)
+    .filter((model): model is DiscoveredModel => model !== undefined);
 }
 
-function buildModel(id: string, template: ModelTemplate | undefined): ModelProviderConfig {
+function buildModel(
+  id: string,
+  template: ModelTemplate | undefined,
+  discovered: DiscoveredModel | undefined,
+): ModelProviderConfig {
   return {
     id,
     name: template?.name ?? id,
@@ -153,18 +213,21 @@ function buildModel(id: string, template: ModelTemplate | undefined): ModelProvi
     ...(template?.baseUrl ? { baseUrl: template.baseUrl } : {}),
     reasoning: template?.reasoning ?? false,
     input: template?.input ?? ["text"],
-    cost: template?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: template?.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-    maxTokens: template?.maxTokens ?? DEFAULT_MAX_TOKENS,
+    cost: template?.cost ?? discovered?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: template?.contextWindow ?? discovered?.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+    maxTokens: template?.maxTokens ?? discovered?.maxTokens ?? DEFAULT_MAX_TOKENS,
   };
 }
 
-/** Fetched ids win on presence, models.json entries win on metadata. */
-function mergeModels(ids: string[], templates: ModelTemplate[]): ModelProviderConfig[] {
-  const byId = new Map(templates.map((template) => [template.id, template]));
-  const fetched = new Set(ids);
-  const kept = templates.filter((template) => !fetched.has(template.id)).map((template) => buildModel(template.id, template));
-  return [...ids.map((id) => buildModel(id, byId.get(id))), ...kept];
+/** Fetched ids win on presence, models.json entries win on metadata field by field. */
+function mergeModels(discovered: DiscoveredModel[], templates: ModelTemplate[]): ModelProviderConfig[] {
+  const byTemplate = new Map(templates.map((template) => [template.id, template]));
+  const byDiscovered = new Map(discovered.map((model) => [model.id, model]));
+  const ids = [
+    ...discovered.map((model) => model.id),
+    ...templates.map((template) => template.id).filter((id) => !byDiscovered.has(id)),
+  ];
+  return ids.map((id) => buildModel(id, byTemplate.get(id), byDiscovered.get(id)));
 }
 
 function withTimeout(signal: AbortSignal): AbortSignal {
@@ -179,18 +242,20 @@ async function discover(state: TargetState, source: TargetState["lastRefresh"], 
   if (!key) {
     state.error = `no API key (auth.json: ${state.target.keySource})`;
     state.models = mergeModels([], state.target.templates);
+    state.discoveredModels = [];
     state.discovered = false;
     return;
   }
   try {
-    const ids = await fetchModelIds(url, key, state.target.headers, withTimeout(signal));
-    state.models = mergeModels(ids, state.target.templates);
-    state.fetched = ids.length;
+    const discovered = await fetchModels(url, key, state.target.headers, withTimeout(signal));
+    state.models = mergeModels(discovered, state.target.templates);
+    state.discoveredModels = discovered;
+    state.fetched = discovered.length;
     state.discovered = true;
     state.error = undefined;
   } catch (error) {
     state.error = (error as Error).message.slice(0, 160);
-    state.models = mergeModels(state.discovered ? state.models.map((model) => model.id) : [], state.target.templates);
+    state.models = mergeModels(state.discovered ? state.discoveredModels : [], state.target.templates);
   }
 }
 
@@ -216,17 +281,20 @@ function register(pi: ExtensionAPI, state: TargetState): void {
 function formatStates(states: TargetState[]): string {
   if (!states.length) return "no OpenAI-compatible providers with baseUrl in models.json";
   return states
-    .map((state) =>
-      state.error
+    .map((state) => {
+      const withContext = state.discoveredModels.filter((model) => model.contextWindow !== undefined).length;
+      return state.error
         ? `${state.target.id}: ${state.fetched} discovered, last error: ${state.error}`
-        : `${state.target.id}: ${state.models.length} models (${state.fetched} from endpoint, key ${state.target.keySource})`,
-    )
+        : `${state.target.id}: ${state.models.length} models (${state.fetched} from endpoint, ${withContext} with endpoint context window, key ${state.target.keySource})`;
+    })
     .join("\n");
 }
 
 export default async function (pi: ExtensionAPI) {
   const states: TargetState[] = [];
-  for (const target of collectTargets()) states.push({ target, models: [], fetched: 0, discovered: false, lastRefresh: "-" });
+  for (const target of collectTargets()) {
+    states.push({ target, models: [], discoveredModels: [], fetched: 0, discovered: false, lastRefresh: "-" });
+  }
 
   if (!process.env.PI_OFFLINE) {
     await Promise.all(states.map((state) => discover(state, "startup", state.target.seedKey, AbortSignal.timeout(FETCH_TIMEOUT_MS))));
