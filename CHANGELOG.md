@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 - 2026-12-02
 
 Input modality now comes from the endpoint catalog instead of a model-name table.
 
