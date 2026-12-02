@@ -23,6 +23,20 @@ pi install git:github.com/zaypen/pi-custom-model-provider
 
 Run `/reload` if Pi is already running.
 
+### Updating
+
+`pi update` does not do this, and neither does `pi update --extensions`. Measured
+against a deliberately downgraded install: with `0.1.2` installed and `0.1.3`
+published, `pi update --extensions`, `pi update --extensions --force`, and
+`pi update npm:pi-custom-model-provider` all reported up to date and left `0.1.2`
+in place (`--packages` is not an option at all). Pi tracks the source spec, not
+the registry's newest version. Reinstall instead:
+
+```bash
+pi install npm:pi-custom-model-provider         # moves to dist-tag latest
+pi install npm:pi-custom-model-provider@0.1.3   # or pin
+```
+
 ## Configuration
 
 No config file of its own. This `models.json` entry is the whole setup:
