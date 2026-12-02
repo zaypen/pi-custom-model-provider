@@ -32,8 +32,15 @@
       "api": "openai-completions",
       "models": [
         { "id": "only/max-input", "contextWindow": 12345 },
-        { "id": "string/numbers", "reasoning": true }
+        { "id": "string/numbers", "reasoning": true },
+        { "id": "template/wins", "input": ["text"] },
+        { "id": "arch/text-only", "input": ["text", "image"] }
       ]
+    },
+    "orouter": {
+      "baseUrl": "https://orouter.test/v1",
+      "api": "openai-completions",
+      "models": []
     },
     "otherapi": {
       "baseUrl": "https://otherapi.test/v1",

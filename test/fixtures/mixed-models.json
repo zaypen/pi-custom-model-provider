@@ -9,6 +9,7 @@
       "id": "string/numbers",
       "context_length": "8192",
       "max_output_tokens": "1024",
+      "reasoning": { "mandatory": false, "default_enabled": false },
       "pricing": {
         "prompt": "0.0000003000",
         "completion": "0.0000012000",
@@ -16,6 +17,28 @@
         "input_cache_write": "0.0000000000"
       }
     },
-    { "id": "hand/only-template", "context_length": 4096 }
+    { "id": "hand/only-template", "context_length": 4096 },
+    {
+      "id": "arch/text-image",
+      "architecture": {
+        "modality": "text+image",
+        "input_modalities": ["text", "image"],
+        "output_modalities": ["text"],
+        "tokenizer": "Qwen2",
+        "instruct_type": "chatml"
+      }
+    },
+    { "id": "arch/text-only", "architecture": { "modality": "text", "input_modalities": ["text"], "output_modalities": ["text"] } },
+    { "id": "arch/legacy-string", "architecture": { "modality": "text+image" } },
+    { "id": "arch/audio-only", "architecture": { "input_modalities": ["audio"], "output_modalities": ["text"] } },
+    { "id": "raw/modalities", "modalities": { "input": ["text", "image", "video"], "output": ["text"] } },
+    { "id": "template/wins", "architecture": { "input_modalities": ["text", "image"] } },
+    { "id": "reasoning/mandatory", "reasoning": { "mandatory": true, "default_enabled": true } },
+    { "id": "reasoning/efforts", "reasoning": { "mandatory": false, "default_enabled": false, "supported_efforts": ["high", "low"], "default_effort": "high" } },
+    { "id": "reasoning/off", "reasoning": { "mandatory": false, "default_enabled": false } },
+    { "id": "reasoning/empty", "reasoning": {} },
+    { "id": "reasoning/bool", "reasoning": true },
+    { "id": "reasoning/boolfalse", "reasoning": false },
+    { "id": "reasoning/unsupported", "reasoning": { "supported": true } }
   ]
 }

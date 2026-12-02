@@ -63,9 +63,59 @@ too, your `contextWindow`, `cost`, `reasoning`, `input`, `name`, `api`, and
 catalog entry carries — `context_length`, or `max_input_tokens` when that is
 absent, becomes the context window, `max_output_tokens` the max tokens, and
 `pricing` the cost — and falls back to 128000 context window, 8192 max tokens,
-and zero cost for whatever the entry does not carry. `reasoning` and `input` are
-never taken from the endpoint: `false` and text-only unless `models.json` says
-otherwise.
+and zero cost for whatever the entry does not carry. `input` and `reasoning` are
+taken from the entry too when it carries them, see
+[Input modalities](#input-modalities) and [Reasoning](#reasoning).
+
+### Input modalities
+
+Pi refuses an attached image for a model whose `input` is text-only, before the
+request reaches the gateway, so getting this wrong in either direction is
+user-visible. The extension reads it off the catalog entry instead of keeping a
+model-name table:
+
+| source | shape | example |
+|---|---|---|
+| `architecture.input_modalities` | string array | `["text", "image"]` |
+| `architecture.modality` | string | `"text+image+video->text"` |
+| `modalities.input` | string array | `["text", "image", "video"]` |
+
+Modalities Pi cannot express — `video`, `audio`, `file` — are dropped rather
+than folded into `text`/`image`. An entry with no modality data stays text-only.
+
+This is Bifrost's own shape: its `schemas.Model` carries
+`architecture.{modality,input_modalities,output_modalities}`, and its pending
+custom-provider passthrough (maximhq/bifrost#9201, open) maps a raw upstream
+`modalities.{input,output}` onto `input_modalities`/`output_modalities`. Until
+that ships, Bifrost serves none of these fields for custom OpenAI-compatible
+providers — that is maximhq/bifrost#8914 — so models on those lanes stay
+text-only here, and no client-side config is a real substitute for data the
+gateway never sends.
+
+Native provider packages are the exception, and it is a wide one. A measured
+Bifrost `openrouter` lane served `architecture`, `reasoning`, `name`,
+`description`, `supported_parameters`, `top_provider` and `canonical_slug` on
+every one of 8 entries, because the provider package parses its own list rather
+than going through the shared OpenAI-compatible decode.
+
+### Reasoning
+
+Read from the entry, not from a name table:
+
+| endpoint value | Pi `reasoning` |
+|---|---|
+| `{"mandatory":true,"default_enabled":true}` | `true` |
+| `{"mandatory":false,"default_enabled":false}` | `true` |
+| `{"supported_efforts":["high","low"],"default_effort":"high"}` | `true` |
+| `true` / `false` | as given |
+| `{}`, `null`, or absent | `false` — or your `models.json` value |
+
+An object is read as **capability**, not as a default. In OpenRouter's catalog
+the field is omitted entirely for models without reasoning
+(`mistralai/pixtral-large-2502`, `scaledown/toolcall:free`) and sent with both
+flags false for models that support it but start with it off
+(`google/gemma-4-26b-a4b-it:free`). `supported_parameters` listing `reasoning`
+is deliberately not read: it lists accepted request parameters, not capability.
 
 ### Pricing
 
@@ -92,16 +142,29 @@ included.
 
 - `PI_OFFLINE` set: no startup fetch. `models.json` entries are still
   registered, and Pi's refresh callback is told to stay off the network.
-- Each fetch is capped at 3 seconds; the caller's signal is honoured on top.
+- Each fetch is capped at 8 seconds by default; the caller's signal is honoured
+  on top. Set `PI_CUSTOM_MODELS_TIMEOUT_MS` to change it — raise it for a gateway
+  that proxies a remote provider's model list live, lower it if a slow endpoint
+  is holding up Pi's startup.
 
 ## Limitations
 
 - Only `openai-completions` providers are fetched. Providers on other APIs are
   left alone, including `openai-responses` ones.
-- The 3 second cap is per endpoint and fixed.
+- A gateway whose `/models` is slower than the fetch budget yields `models.json`
+  entries only, silently keeping the defaults. Bifrost proxying a remote
+  provider's list (openrouter.ai measured 3.6-7.4s aggregate) is the realistic
+  case; raise `PI_CUSTOM_MODELS_TIMEOUT_MS` rather than removing the provider.
 - Endpoint numbers must be positive. `0`, negatives, and non-numeric strings are
   treated as absent and fall through to the `models.json` value or the default.
 - `pricing` is assumed to be USD per token (see [Pricing](#pricing)).
+- Vision is only as good as the endpoint catalog. An endpoint that reports no
+  modality fields yields text-only models; `input` in `models.json` is the
+  override, not the norm.
+- `reasoning` reads the **presence** of a recognised `reasoning` object as a
+  capability claim. A gateway that emits that object for models which cannot
+  reason would light up Pi's thinking toggle for them; `models.json` overrides
+  either way.
 
 ## Compared to its siblings
 

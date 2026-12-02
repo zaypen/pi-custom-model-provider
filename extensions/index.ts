@@ -9,7 +9,8 @@
  * For models that models.json does not describe, the endpoint's own catalog
  * entry supplies the numbers Pi cannot guess: `context_length` (or
  * `max_input_tokens`) becomes the context window, `max_output_tokens` the max
- * tokens, and `pricing` the cost. Models.json still wins field by field.
+ * tokens, `pricing` the cost, `architecture`/`modalities` the input modalities,
+ * and `reasoning` the reasoning flag. Models.json still wins field by field.
  *
  * Two discovery paths, because Pi only calls `refreshModels` during model
  * refresh, not during normal startup:
@@ -27,7 +28,14 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 const AGENT_DIR = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
 const AUTH_PATH = join(AGENT_DIR, "auth.json");
 const MODELS_PATH = join(AGENT_DIR, "models.json");
-const FETCH_TIMEOUT_MS = 3000;
+/**
+ * Per-endpoint budget for the model catalog. A gateway that proxies a remote
+ * provider's list live — bifrost calling openrouter.ai measures 3.6-7.4s for
+ * the aggregate — blows past the old fixed 3s, and a timed-out discovery
+ * silently registers models.json templates only, which loses every endpoint
+ * number. So the default is generous and the override is per process.
+ */
+const FETCH_TIMEOUT_MS = Number(process.env.PI_CUSTOM_MODELS_TIMEOUT_MS) || 8000;
 const SUPPORTED_API = "openai-completions";
 const DEFAULT_CONTEXT_WINDOW = 128000;
 const DEFAULT_MAX_TOKENS = 8192;
@@ -54,6 +62,8 @@ interface DiscoveredModel {
   id: string;
   contextWindow?: number;
   maxTokens?: number;
+  input?: ("text" | "image")[];
+  reasoning?: boolean;
   cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
 }
 
@@ -170,17 +180,76 @@ function toCost(pricing: unknown): ModelProviderConfig["cost"] | undefined {
   return { input: input ?? 0, output: output ?? 0, cacheRead: cacheRead ?? 0, cacheWrite: cacheWrite ?? 0 };
 }
 
+/** Pi models take text and image input; any other modality an endpoint reports is dropped, not guessed. */
+const USABLE_MODALITIES = new Set(["text", "image"]);
+
+function usableModalities(values: readonly unknown[]): ("text" | "image")[] | undefined {
+  const seen = values
+    .filter((value): value is string => typeof value === "string" && USABLE_MODALITIES.has(value.toLowerCase()))
+    .map((value) => value.toLowerCase());
+  if (!seen.length) return undefined;
+  return seen.includes("image") ? ["text", "image"] : ["text"];
+}
+
+/**
+ * Input modalities from the shapes gateways actually emit. Bifrost normalises
+ * to OpenRouter's `architecture` (`input_modalities` array plus a `modality`
+ * string like "text+image"), and its pending custom-provider passthrough
+ * (maximhq/bifrost#9201) maps a raw upstream `modalities.{input,output}` onto
+ * those fields; raw upstream catalogs use `modalities.input` directly.
+ */
+function toInputModalities(record: Record<string, unknown>): ("text" | "image")[] | undefined {
+  const architecture = record.architecture;
+  if (architecture && typeof architecture === "object") {
+    const fields = architecture as Record<string, unknown>;
+    if (Array.isArray(fields.input_modalities)) {
+      const modalities = usableModalities(fields.input_modalities);
+      if (modalities) return modalities;
+    }
+    if (typeof fields.modality === "string") return usableModalities(fields.modality.split(/[+,]/));
+  }
+  const modalities = record.modalities;
+  if (Array.isArray(modalities)) return usableModalities(modalities);
+  if (modalities && typeof modalities === "object") {
+    const input = (modalities as Record<string, unknown>).input;
+    return Array.isArray(input) ? usableModalities(input) : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Whether the entry advertises reasoning, from the shapes gateways emit.
+ * An object is read as a capability claim, not a default: in OpenRouter's
+ * catalog the field is `null` for models without reasoning (`pixtral-large-2502`,
+ * `scaledown/toolcall:free` in the fixture) and an object even for models that
+ * support it but leave it off (`google/gemma-4-26b-a4b-it:free` →
+ * `{"mandatory":false,"default_enabled":false}`). `mandatory` / `default_enabled`
+ * say how it starts, not whether it exists. An empty or unrecognised object
+ * claims nothing, so the `models.json` template still decides.
+ */
+function toReasoning(value: unknown): boolean | undefined {
+  if (typeof value === "boolean") return value;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const fields = value as Record<string, unknown>;
+  const recognised = ["mandatory", "default_enabled", "supported", "default", "enabled", "supported_efforts", "default_effort"];
+  return recognised.some((name) => fields[name] !== undefined) ? true : undefined;
+}
+
 function toDiscoveredModel(entry: unknown): DiscoveredModel | undefined {
   const record = (typeof entry === "string" ? { id: entry } : entry) as Record<string, unknown> | null | undefined;
   const id = record?.id;
   if (typeof id !== "string" || id.length === 0) return undefined;
   const contextWindow = positiveNumber(record.context_length) ?? positiveNumber(record.max_input_tokens);
   const maxTokens = positiveNumber(record.max_output_tokens);
+  const input = toInputModalities(record);
+  const reasoning = toReasoning(record.reasoning);
   const cost = toCost(record.pricing);
   return {
     id,
     ...(contextWindow !== undefined ? { contextWindow } : {}),
     ...(maxTokens !== undefined ? { maxTokens } : {}),
+    ...(input ? { input } : {}),
+    ...(reasoning !== undefined ? { reasoning } : {}),
     ...(cost ? { cost } : {}),
   };
 }
@@ -211,8 +280,8 @@ function buildModel(
     name: template?.name ?? id,
     ...(template?.api ? { api: template.api } : {}),
     ...(template?.baseUrl ? { baseUrl: template.baseUrl } : {}),
-    reasoning: template?.reasoning ?? false,
-    input: template?.input ?? ["text"],
+    reasoning: template?.reasoning ?? discovered?.reasoning ?? false,
+    input: template?.input ?? discovered?.input ?? ["text"],
     cost: template?.cost ?? discovered?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: template?.contextWindow ?? discovered?.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
     maxTokens: template?.maxTokens ?? discovered?.maxTokens ?? DEFAULT_MAX_TOKENS,

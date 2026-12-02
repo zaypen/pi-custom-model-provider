@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+Input modality now comes from the endpoint catalog instead of a model-name table.
+
+- A catalog entry's `architecture.input_modalities`, `architecture.modality`
+  (e.g. `"text+image+video->text"`), or `modalities.input` now sets the model's
+  `input`. Modalities Pi cannot express (`video`, `audio`, `file`) are dropped
+  rather than folded into `text`/`image`, and an entry without modality data
+  stays text-only.
+- `models.json` still wins the `input` field in both directions: it can narrow an
+  image-capable endpoint entry to `text`, or widen a text-only one to
+  `["text", "image"]`.
+- `reasoning` is now read from the entry as well: a recognised
+  `reasoning` object (`mandatory`, `default_enabled`, `supported_efforts`,
+  `default_effort`) or a boolean sets Pi's `reasoning`. An object is a
+  capability claim, so `{"mandatory":false,"default_enabled":false}` means
+  "supports reasoning, starts without it", matching OpenRouter's catalog, which
+  omits the field entirely for models without reasoning. `{}` or `null` claims
+  nothing. `supported_parameters` listing `reasoning` is still not read — it is
+  a list of accepted request parameters.
+- `test/fixtures/orouter-models.json`: a capture of OpenRouter's
+  `GET /api/v1/models`, which emits the `architecture` shape Bifrost's
+  `schemas.Model` mirrors, so the mapping is tested against a real emitter.
+
+### Fixed
+
+- Discovery no longer gives up at 3 seconds. A gateway that proxies a remote
+  provider's model list live — measured at 3.6-7.4s for a Bifrost aggregate once
+  `openrouter` was added — tripped the fixed cap and silently registered
+  `models.json` entries only, losing every endpoint number. The budget is now 8s
+  and configurable through `PI_CUSTOM_MODELS_TIMEOUT_MS`.
+
 ## 0.1.2 - 2026-12-01
 
 Discovered models keep the numbers their endpoint catalog entry carries instead

@@ -12,6 +12,10 @@ process.env.PI_CODING_AGENT_DIR = join(fixtures, "agent");
 
 const bifrostCatalog = JSON.parse(readFileSync(join(fixtures, "bifrost-models.json"), "utf8"));
 const mixedCatalog = JSON.parse(readFileSync(join(fixtures, "mixed-models.json"), "utf8"));
+// Capture of OpenRouter's GET /api/v1/models, 2026-12-02. Bifrost's
+// schemas.Model Architecture mirrors this shape, so the modality mapping is
+// tested against a real emitter of it rather than only hand-written fixtures.
+const orouterCatalog = JSON.parse(readFileSync(join(fixtures, "orouter-models.json"), "utf8"));
 
 const calls = [];
 let networkDown = false;
@@ -21,6 +25,7 @@ globalThis.fetch = async (url, options) => {
   if (networkDown) throw new Error("fixture network down");
   if (target.startsWith("https://bifrost.test/v1/")) return jsonResponse(bifrostCatalog);
   if (target.startsWith("https://mixed.test/v1/")) return jsonResponse(mixedCatalog);
+  if (target.startsWith("https://orouter.test/v1/")) return jsonResponse(orouterCatalog);
   throw new Error(`unexpected fetch: ${target}`);
 };
 
@@ -51,7 +56,7 @@ const ZERO = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 // --- registration -----------------------------------------------------------
 assert.deepEqual(
   [...registered.keys()].sort(),
-  ["bifrost", "keyless", "mixed"],
+  ["bifrost", "keyless", "mixed", "orouter"],
   "only openai-completions providers with a baseUrl are discovered",
 );
 const bifrost = registered.get("bifrost");
@@ -101,6 +106,19 @@ assert.deepEqual([...mixed.keys()], [
   "no/metadata",
   "string/numbers",
   "hand/only-template",
+  "arch/text-image",
+  "arch/text-only",
+  "arch/legacy-string",
+  "arch/audio-only",
+  "raw/modalities",
+  "template/wins",
+  "reasoning/mandatory",
+  "reasoning/efforts",
+  "reasoning/off",
+  "reasoning/empty",
+  "reasoning/bool",
+  "reasoning/boolfalse",
+  "reasoning/unsupported",
 ], "entries without an id are dropped, catalog under `models` and bare strings are tolerated");
 assert.equal(mixed.get("bare/string/id").contextWindow, 128000, "a bare string entry has no metadata");
 assert.equal(mixed.get("only/max-input").contextWindow, 12345, "models.json wins over max_input_tokens");
@@ -113,6 +131,73 @@ assert.equal(mixed.get("string/numbers").maxTokens, 1024);
 assert.deepEqual(mixed.get("string/numbers").cost, { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0 });
 assert.equal(mixed.get("string/numbers").reasoning, true, "the template field survives endpoint metadata");
 assert.equal(mixed.get("hand/only-template").contextWindow, 4096, "endpoint context fills a template gap");
+
+// --- input modalities come from the endpoint, never guessed -----------------
+assert.deepEqual(mixed.get("arch/text-image").input, ["text", "image"], "bifrost/OpenRouter architecture shape");
+assert.equal(mixed.get("arch/text-image").contextWindow, 128000, "an architecture-only entry has no context window");
+assert.deepEqual(mixed.get("arch/legacy-string").input, ["text", "image"], "modality string \"text+image\" is enough");
+assert.deepEqual(mixed.get("raw/modalities").input, ["text", "image"], "raw upstream modalities.input; video is dropped, not guessed");
+assert.deepEqual(mixed.get("arch/audio-only").input, ["text"], "audio is not a Pi input modality");
+assert.deepEqual(mixed.get("template/wins").input, ["text"], "models.json input wins over endpoint image input");
+assert.deepEqual(mixed.get("arch/text-only").input, ["text", "image"], "models.json input wins the other way too");
+assert.equal(mixed.get("arch/text-image").reasoning, false, "image input never implies reasoning");
+assert.equal(mixed.get("raw/modalities").reasoning, false, "and the same for the raw shape");
+assert.deepEqual(mixed.get("bare/string/id").input, ["text"], "a bare string entry stays text-only");
+
+// --- reasoning comes from the endpoint, and only from a real claim ----------
+assert.equal(mixed.get("reasoning/mandatory").reasoning, true, "mandatory + default_enabled");
+assert.equal(mixed.get("reasoning/efforts").reasoning, true, "supported_efforts is a claim even with both booleans false");
+assert.equal(mixed.get("reasoning/unsupported").reasoning, true, "a provider-local `supported: true` counts");
+assert.equal(mixed.get("reasoning/bool").reasoning, true, "a bare boolean true");
+assert.equal(mixed.get("reasoning/off").reasoning, true, "an object with every flag false still claims the capability — the flags are defaults, not existence");
+assert.equal(mixed.get("reasoning/boolfalse").reasoning, false, "a bare boolean false");
+assert.equal(mixed.get("reasoning/empty").reasoning, false, "{} claims nothing, so the text-only default stands");
+assert.equal(mixed.get("string/numbers").reasoning, true, "models.json reasoning wins over an endpoint object claiming every flag false");
+assert.equal(mixed.get("only/max-input").reasoning, false, "no reasoning field, so the default stands");
+
+// --- a real catalog emitting the architecture shape Bifrost mirrors ---------
+const orouter = modelsOf("orouter");
+assert.deepEqual(
+  [...orouter.keys()],
+  [
+    "z-ai/glm-5.4",
+    "amazon/ergo-1.0",
+    "scaledown/toolcall:free",
+    "~google/gemini-hydrogen-latest",
+    "mistralai/pixtral-large-2502",
+    "google/gemma-4-26b-a4b-it:free",
+  ],
+  "a provider with no models.json entries registers from the endpoint alone",
+);
+const glm54 = orouter.get("z-ai/glm-5.4");
+assert.deepEqual(glm54.input, ["text", "image"], "the modality string carries video; Pi has no video input");
+assert.equal(glm54.contextWindow, 1048576, "context_length from the real catalog");
+assert.deepEqual(glm54.cost, { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 }, "real per-token pricing scaled to USD/MTok");
+assert.equal(glm54.reasoning, true, "the real catalog sends a reasoning object for models that support it");
+assert.deepEqual(orouter.get("amazon/ergo-1.0").input, ["text"], "a text to text modality string stays text-only");
+assert.deepEqual(orouter.get("~google/gemini-hydrogen-latest").input, ["text", "image"], "audio/file/video dropped, image kept");
+assert.equal(orouter.get("~google/gemini-hydrogen-latest").maxTokens, 8192, "no max_output_tokens in the entry, so the default stands");
+assert.deepEqual(
+  orouter.get("~google/gemini-hydrogen-latest").cost,
+  { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0.083333 },
+  "only the four Pi price fields are read; image/audio/web_search pricing is ignored",
+);
+// The capability-vs-default distinction is what the real catalog decides:
+// these two omit `reasoning` entirely, this one sends an object whose flags are
+// both false, and only the last two differ in whether reasoning starts on.
+assert.equal(orouter.get("amazon/ergo-1.0").reasoning, true, "mandatory + default_enabled");
+assert.equal(orouter.get("~google/gemini-hydrogen-latest").reasoning, true, "efforts without default_enabled");
+assert.equal(orouter.get("google/gemma-4-26b-a4b-it:free").reasoning, true, "object with both flags false still claims the capability");
+assert.equal(orouter.get("mistralai/pixtral-large-2502").reasoning, false, "the field is omitted entirely for models without reasoning");
+assert.equal(orouter.get("scaledown/toolcall:free").reasoning, false, "and the same for the free variant");
+assert.deepEqual(orouter.get("google/gemma-4-26b-a4b-it:free").input, ["text", "image"], "video dropped from a real image-capable entry");
+assert.equal(orouter.get("google/gemma-4-26b-a4b-it:free").contextWindow, 262144, "its own context_length, not the 128000 default");
+assert.deepEqual(orouter.get("google/gemma-4-26b-a4b-it:free").cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, "a :free entry priced \"0\" is not a price");
+assert.deepEqual(orouter.get("mistralai/pixtral-large-2502").input, ["text", "image"], "text+image from the real modality string");
+assert.deepEqual(orouter.get("mistralai/pixtral-large-2502").cost, { input: 2, output: 6, cacheRead: 0, cacheWrite: 0 }, "per-token pricing scaled to USD/MTok");
+assert.equal(orouter.get("mistralai/pixtral-large-2502").maxTokens, 8192, "max_output_tokens absent, so the default stands");
+assert.deepEqual(orouter.get("scaledown/toolcall:free").input, ["text"], "text to text stays text-only");
+assert.equal(orouter.get("scaledown/toolcall:free").contextWindow, 1000000, "context_length from the real catalog");
 
 const keyless = modelsOf("keyless");
 assert.deepEqual([...keyless.keys()], ["keyless.only/model"], "no key means templates only");
@@ -162,5 +247,33 @@ assert.deepEqual(
   "PI_OFFLINE registers models.json entries only",
 );
 delete process.env.PI_OFFLINE;
+
+// --- the fetch budget is a per-process knob ---------------------------------
+// The budget is a module-level constant, so this needs a fresh instance of the
+// extension with the env var already set, and a fetch that honours the abort
+// signal — a stub that ignores it would "succeed" after 5s and prove nothing.
+process.env.PI_CUSTOM_MODELS_TIMEOUT_MS = "20";
+{
+  const slowStub = stubPi();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (_url, options) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve(jsonResponse(mixedCatalog)), 5000);
+      options?.signal?.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(options.signal.reason ?? new Error("aborted"));
+      });
+    });
+  const slowExt = (await import(`../extensions/index.ts?budget=${process.env.PI_CUSTOM_MODELS_TIMEOUT_MS}`)).default;
+  await slowExt(slowStub.pi);
+  globalThis.fetch = realFetch;
+  assert.deepEqual(
+    slowStub.registered.get("mixed").models.map((model) => model.id),
+    ["only/max-input", "string/numbers", "template/wins", "arch/text-only"],
+    "a catalog slower than the budget registers models.json entries only",
+  );
+  assert.match(slowStub.registered.get("mixed").models[0].contextWindow.toString(), /^\d+$/, "fallback still yields usable models");
+  delete process.env.PI_CUSTOM_MODELS_TIMEOUT_MS;
+}
 
 console.log(`OK  ${bifrostModels.size} bifrost models, ${calls.length} fetches`);
