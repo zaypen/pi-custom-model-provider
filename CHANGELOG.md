@@ -27,10 +27,9 @@ Input modality now comes from the endpoint catalog instead of a model-name table
 ### Fixed
 
 - Discovery no longer gives up at 3 seconds. A gateway that proxies a remote
-  provider's model list live — measured at 3.6-7.4s for a Bifrost aggregate once
-  `openrouter` was added — tripped the fixed cap and silently registered
-  `models.json` entries only, losing every endpoint number. The budget is now 8s
-  and configurable through `PI_CUSTOM_MODELS_TIMEOUT_MS`.
+  provider's model list live can exceed a fixed 3s cap; it then silently
+  registered `models.json` entries only, losing every endpoint number. The
+  budget is now 8s and configurable through `PI_CUSTOM_MODELS_TIMEOUT_MS`.
 
 ## 0.1.2 - 2026-12-01
 

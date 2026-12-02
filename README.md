@@ -25,12 +25,8 @@ Run `/reload` if Pi is already running.
 
 ### Updating
 
-`pi update` does not do this, and neither does `pi update --extensions`. Measured
-against a deliberately downgraded install: with `0.1.2` installed and `0.1.3`
-published, `pi update --extensions`, `pi update --extensions --force`, and
-`pi update npm:pi-custom-model-provider` all reported up to date and left `0.1.2`
-in place (`--packages` is not an option at all). Pi tracks the source spec, not
-the registry's newest version. Reinstall instead:
+Reinstall; `pi update` and `pi update --extensions` track the source spec, not
+the newest published version, so they leave an npm package where it is.
 
 ```bash
 pi install npm:pi-custom-model-provider         # moves to dist-tag latest
@@ -103,14 +99,13 @@ custom-provider passthrough (maximhq/bifrost#9201, open) maps a raw upstream
 `modalities.{input,output}` onto `input_modalities`/`output_modalities`. Until
 that ships, Bifrost serves none of these fields for custom OpenAI-compatible
 providers — that is maximhq/bifrost#8914 — so models on those lanes stay
-text-only here, and no client-side config is a real substitute for data the
-gateway never sends.
+text-only here.
 
-Native provider packages are the exception, and it is a wide one. A measured
-Bifrost `openrouter` lane served `architecture`, `reasoning`, `name`,
+Native provider packages are the exception: a package like Bifrost's
+`openrouter` parses its own list rather than going through the shared
+OpenAI-compatible decode, so it serves `architecture`, `reasoning`, `name`,
 `description`, `supported_parameters`, `top_provider` and `canonical_slug` on
-every one of 8 entries, because the provider package parses its own list rather
-than going through the shared OpenAI-compatible decode.
+every entry.
 
 ### Reasoning
 
@@ -166,9 +161,9 @@ included.
 - Only `openai-completions` providers are fetched. Providers on other APIs are
   left alone, including `openai-responses` ones.
 - A gateway whose `/models` is slower than the fetch budget yields `models.json`
-  entries only, silently keeping the defaults. Bifrost proxying a remote
-  provider's list (openrouter.ai measured 3.6-7.4s aggregate) is the realistic
-  case; raise `PI_CUSTOM_MODELS_TIMEOUT_MS` rather than removing the provider.
+  entries only, silently keeping the defaults. A gateway that proxies a remote
+  provider's list live is the usual cause; raise `PI_CUSTOM_MODELS_TIMEOUT_MS`
+  rather than removing the provider.
 - Endpoint numbers must be positive. `0`, negatives, and non-numeric strings are
   treated as absent and fall through to the `models.json` value or the default.
 - `pricing` is assumed to be USD per token (see [Pricing](#pricing)).
