@@ -23,16 +23,6 @@ pi install git:github.com/zaypen/pi-custom-model-provider
 
 Run `/reload` if Pi is already running.
 
-### Updating
-
-Reinstall; `pi update` and `pi update --extensions` track the source spec, not
-the newest published version, so they leave an npm package where it is.
-
-```bash
-pi install npm:pi-custom-model-provider         # moves to dist-tag latest
-pi install npm:pi-custom-model-provider@0.1.3   # or pin
-```
-
 ## Configuration
 
 No config file of its own. This `models.json` entry is the whole setup:
